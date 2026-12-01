@@ -1,5 +1,7 @@
+import crypto from "crypto";
 import { getDb, saveDb } from "@/app/lib/db";
 import { jsonResponse, handleCors } from "@/app/lib/cors";
+import { hashPassword, newToken, publicUser } from "@/app/lib/auth";
 
 export async function OPTIONS(req) {
   return handleCors(req);
@@ -38,33 +40,24 @@ export async function POST(req) {
       );
     }
 
-    const token =
-      "pizza_token_" +
-      Date.now().toString(36) +
-      Math.random().toString(36).substring(2, 10);
+    const { token, tokenExpiresAt } = newToken();
 
     const newUser = {
-      id: `usr-${Date.now()}`,
+      id: `usr-${crypto.randomUUID()}`,
       name: name.trim(),
       email: cleanEmail,
-      password: password, // In real prod use bcrypt; here stored cleanly in json DB
+      password: hashPassword(password),
       phone: phone || "",
       address: address || "",
-      token: token,
+      token,
+      tokenExpiresAt,
       createdAt: new Date().toISOString(),
     };
 
     db.users.push(newUser);
     await saveDb(db);
 
-    const safeUser = {
-      id: newUser.id,
-      name: newUser.name,
-      email: newUser.email,
-      phone: newUser.phone,
-      address: newUser.address,
-      createdAt: newUser.createdAt,
-    };
+    const safeUser = publicUser(newUser);
 
     return jsonResponse(
       {
@@ -76,6 +69,6 @@ export async function POST(req) {
       201
     );
   } catch (error) {
-    return jsonResponse({ success: false, error: error.message }, 500);
+    return jsonResponse({ success: false, error: "Server error" }, 500);
   }
 }

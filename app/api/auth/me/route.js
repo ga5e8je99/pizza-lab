@@ -1,5 +1,6 @@
 import { getDb, saveDb } from "@/app/lib/db";
 import { jsonResponse, handleCors } from "@/app/lib/cors";
+import { hashPassword, findUserByToken, publicUser } from "@/app/lib/auth";
 
 export async function OPTIONS(req) {
   return handleCors(req);
@@ -15,7 +16,7 @@ export async function GET(req) {
     }
 
     const db = await getDb();
-    const user = (db.users || []).find((u) => u.token === token);
+    const user = findUserByToken(db, token);
 
     if (!user) {
       return jsonResponse({ success: false, error: "Invalid token" }, 401);
@@ -28,14 +29,7 @@ export async function GET(req) {
         o.customer?.name?.toLowerCase() === user.name?.toLowerCase()
     );
 
-    const safeUser = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone || "",
-      address: user.address || "",
-      createdAt: user.createdAt,
-    };
+    const safeUser = publicUser(user);
 
     return jsonResponse({
       success: true,
@@ -43,7 +37,7 @@ export async function GET(req) {
       orders,
     });
   } catch (error) {
-    return jsonResponse({ success: false, error: error.message }, 500);
+    return jsonResponse({ success: false, error: "Server error" }, 500);
   }
 }
 
@@ -58,10 +52,11 @@ export async function PUT(req) {
 
     const body = await req.json();
     const db = await getDb();
-    const userIdx = (db.users || []).findIndex((u) => u.token === token);
+    const found = findUserByToken(db, token);
+    const userIdx = found ? db.users.indexOf(found) : -1;
 
     if (userIdx === -1) {
-      return jsonResponse({ success: false, error: "User not found" }, 404);
+      return jsonResponse({ success: false, error: "Invalid token" }, 401);
     }
 
     const currentUser = db.users[userIdx];
@@ -73,20 +68,13 @@ export async function PUT(req) {
     };
 
     if (body.newPassword && body.newPassword.length >= 6) {
-      updated.password = body.newPassword;
+      updated.password = hashPassword(body.newPassword);
     }
 
     db.users[userIdx] = updated;
     await saveDb(db);
 
-    const safeUser = {
-      id: updated.id,
-      name: updated.name,
-      email: updated.email,
-      phone: updated.phone || "",
-      address: updated.address || "",
-      createdAt: updated.createdAt,
-    };
+    const safeUser = publicUser(updated);
 
     return jsonResponse({
       success: true,
@@ -94,6 +82,6 @@ export async function PUT(req) {
       user: safeUser,
     });
   } catch (error) {
-    return jsonResponse({ success: false, error: error.message }, 500);
+    return jsonResponse({ success: false, error: "Server error" }, 500);
   }
 }

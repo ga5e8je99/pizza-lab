@@ -1,5 +1,6 @@
 import { getDb, saveDb } from "@/app/lib/db";
 import { jsonResponse, handleCors } from "@/app/lib/cors";
+import { requireAdmin } from "@/app/lib/auth";
 
 export async function OPTIONS(req) {
   return handleCors(req);
@@ -22,6 +23,8 @@ export async function GET(req, { params }) {
 }
 
 export async function PATCH(req, { params }) {
+  const denied = requireAdmin(req, jsonResponse);
+  if (denied) return denied;
   try {
     const { id } = await params;
     const body = await req.json();
@@ -41,7 +44,7 @@ export async function PATCH(req, { params }) {
 
     const updatedOrder = {
       ...currentOrder,
-      ...body,
+      ...(body.status ? { status: body.status } : {}), // only the status is editable
       id: currentOrder.id, // Immutable ID
       updatedAt: new Date().toISOString(),
     };
@@ -56,6 +59,8 @@ export async function PATCH(req, { params }) {
 }
 
 export async function DELETE(req, { params }) {
+  const denied = requireAdmin(req, jsonResponse);
+  if (denied) return denied;
   try {
     const { id } = await params;
     const db = await getDb();
