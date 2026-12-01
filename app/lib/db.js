@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import { mongoGetDb, mongoSaveDb } from "./mongo";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
@@ -605,7 +606,7 @@ const INITIAL_DATA = {
   },
 };
 
-export async function getDb() {
+async function fileGetDb() {
   try {
     await fs.mkdir(DATA_DIR, { recursive: true });
     const content = await fs.readFile(DB_FILE, "utf-8");
@@ -625,7 +626,7 @@ export async function getDb() {
 // for production / serverless hosting.)
 let writeQueue = Promise.resolve();
 
-export function saveDb(data) {
+function fileSaveDb(data) {
   const run = async () => {
     await fs.mkdir(DATA_DIR, { recursive: true });
     const tmp = DB_FILE + ".tmp";
@@ -636,4 +637,22 @@ export function saveDb(data) {
   const result = writeQueue.then(run, run);
   writeQueue = result.catch(() => {});
   return result;
+}
+
+// Storage selection: MongoDB when MONGODB_URI is set, otherwise the local JSON file
+// (local development only: serverless hosts like Vercel have a read-only disk).
+function shouldUseMongo() {
+  if (process.env.MONGODB_URI) return true;
+  if (process.env.VERCEL) {
+    throw new Error("MONGODB_URI is not set. A database is required on Vercel.");
+  }
+  return false;
+}
+
+export async function getDb() {
+  return shouldUseMongo() ? mongoGetDb(structuredClone(INITIAL_DATA)) : fileGetDb();
+}
+
+export async function saveDb(data) {
+  return shouldUseMongo() ? mongoSaveDb(data) : fileSaveDb(data);
 }
