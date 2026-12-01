@@ -123,5 +123,5 @@ This project is licensed under the MIT License.
 
 - Copy `.env.example` to `.env.local` and set `ADMIN_PIN` (required for the dashboard and all admin API routes).
 - Set `ALLOWED_ORIGIN=http://localhost:3001` if the standalone dashboard runs on another origin.
-- Data is stored in `data/db.json` (git-ignored, created on first run). This is for local demos only; use a real database for production or serverless hosting.
+- Data is stored in MongoDB when `MONGODB_URI` is set (required on Vercel; free MongoDB Atlas M0 works). Without it, a git-ignored local `data/db.json` is used for local development only. Seed data loads automatically on first run.
 - Start both apps with `ADMIN_PIN=yourpin ./start-both-pizza.sh`.
