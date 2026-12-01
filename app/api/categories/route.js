@@ -1,5 +1,6 @@
 import { getDb, saveDb } from "@/app/lib/db";
 import { jsonResponse, handleCors } from "@/app/lib/cors";
+import { requireAdmin } from "@/app/lib/auth";
 
 export async function OPTIONS(req) {
   return handleCors(req);
@@ -15,6 +16,8 @@ export async function GET() {
 }
 
 export async function POST(req) {
+  const denied = requireAdmin(req, jsonResponse);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const db = await getDb();

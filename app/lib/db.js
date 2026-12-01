@@ -5,17 +5,7 @@ const DATA_DIR = path.join(process.cwd(), "data");
 const DB_FILE = path.join(DATA_DIR, "db.json");
 
 const INITIAL_DATA = {
-  users: [
-    {
-      id: "usr-1",
-      name: "Gamal Ahmed",
-      email: "gamal@example.com",
-      password: "password123",
-      phone: "+20 100 123 4567",
-      address: "New Cairo, Egypt",
-      createdAt: "2026-01-01T00:00:00.000Z",
-    },
-  ],
+  users: [],
   categories: [
     { id: "cat-1", name: "Pizza", nameAr: "بيتزا", icon: "Pizza", order: 1 },
     { id: "cat-2", name: "Pizza Bar", nameAr: "بيتزا بار", icon: "Flame", order: 2 },
@@ -596,6 +586,8 @@ const INITIAL_DATA = {
     { code: "PIZZA20", discountPercentage: 20, type: "percentage", value: 20, minOrder: 150, active: true },
     { code: "WELCOME15", discountPercentage: 15, type: "percentage", value: 15, minOrder: 80, active: true },
     { code: "FREESHIP", discountPercentage: 0, type: "delivery", value: 30, minOrder: 120, active: true },
+    { code: "PIZZ200", discountPercentage: 0, type: "fixed", value: 200, minOrder: 0, active: true },
+    { code: "DELIVERYFREE", discountPercentage: 0, type: "delivery", value: 0, minOrder: 0, active: true },
   ],
   settings: {
     restaurantName: "Pizza Lab & House",
@@ -618,17 +610,30 @@ export async function getDb() {
     await fs.mkdir(DATA_DIR, { recursive: true });
     const content = await fs.readFile(DB_FILE, "utf-8");
     const data = JSON.parse(content);
-    if (!data.users) data.users = INITIAL_DATA.users;
+    if (!data.users) data.users = [];
     return data;
   } catch (error) {
+    if (error.code !== "ENOENT") throw error; // don't overwrite a corrupt file with seed data
     await fs.mkdir(DATA_DIR, { recursive: true });
     await fs.writeFile(DB_FILE, JSON.stringify(INITIAL_DATA, null, 2), "utf-8");
-    return INITIAL_DATA;
+    return structuredClone(INITIAL_DATA);
   }
 }
 
-export async function saveDb(data) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
-  return data;
+// Serialize writes and replace the file atomically so concurrent requests
+// can't corrupt db.json. (Still a single-instance JSON store: use a real DB
+// for production / serverless hosting.)
+let writeQueue = Promise.resolve();
+
+export function saveDb(data) {
+  const run = async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tmp = DB_FILE + ".tmp";
+    await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf-8");
+    await fs.rename(tmp, DB_FILE);
+    return data;
+  };
+  const result = writeQueue.then(run, run);
+  writeQueue = result.catch(() => {});
+  return result;
 }

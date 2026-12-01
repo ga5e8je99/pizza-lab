@@ -1,5 +1,6 @@
 import { getDb, saveDb } from "@/app/lib/db";
 import { jsonResponse, handleCors } from "@/app/lib/cors";
+import { hashPassword, isHashed, verifyPassword, newToken, publicUser } from "@/app/lib/auth";
 
 export async function OPTIONS(req) {
   return handleCors(req);
@@ -21,53 +22,27 @@ export async function POST(req) {
     const db = await getDb();
     db.users = db.users || [];
 
-    let user = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    const user = db.users.find((u) => (u.email || "").toLowerCase() === cleanEmail);
 
-    // If demo account and not in DB yet, create it
-    if (!user && (cleanEmail === "gamal@example.com" || cleanEmail === "admin@example.com")) {
-      user = {
-        id: `usr-${Date.now()}`,
-        name: cleanEmail.split("@")[0],
-        email: cleanEmail,
-        password: password,
-        phone: "+20 100 123 4567",
-        address: "New Cairo, Egypt",
-        createdAt: new Date().toISOString(),
-      };
-      db.users.push(user);
-      await saveDb(db);
-    }
-
-    if (!user) {
-      return jsonResponse(
-        { success: false, error: "Account not found. Please register first." },
-        404
-      );
-    }
-
-    if (user.password !== password) {
+    // Same message for unknown email and wrong password (no account enumeration)
+    if (!user || !verifyPassword(password, user.password)) {
       return jsonResponse(
         { success: false, error: "Invalid email or password." },
         401
       );
     }
 
-    const token =
-      "pizza_token_" +
-      Date.now().toString(36) +
-      Math.random().toString(36).substring(2, 10);
+    // Upgrade legacy plain-text passwords on successful login
+    if (!isHashed(user.password)) {
+      user.password = hashPassword(password);
+    }
 
+    const { token, tokenExpiresAt } = newToken();
     user.token = token;
+    user.tokenExpiresAt = tokenExpiresAt;
     await saveDb(db);
 
-    const safeUser = {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone || "",
-      address: user.address || "",
-      createdAt: user.createdAt,
-    };
+    const safeUser = publicUser(user);
 
     return jsonResponse({
       success: true,
@@ -76,6 +51,6 @@ export async function POST(req) {
       user: safeUser,
     });
   } catch (error) {
-    return jsonResponse({ success: false, error: error.message }, 500);
+    return jsonResponse({ success: false, error: "Server error" }, 500);
   }
 }

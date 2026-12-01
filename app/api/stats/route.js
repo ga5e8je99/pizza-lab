@@ -1,11 +1,14 @@
 import { getDb } from "@/app/lib/db";
 import { jsonResponse, handleCors } from "@/app/lib/cors";
+import { requireAdmin } from "@/app/lib/auth";
 
 export async function OPTIONS(req) {
   return handleCors(req);
 }
 
-export async function GET() {
+export async function GET(req) {
+  const denied = requireAdmin(req, jsonResponse);
+  if (denied) return denied;
   try {
     const db = await getDb();
     const orders = db.orders || [];

@@ -1,11 +1,14 @@
 import { getDb, saveDb } from "@/app/lib/db";
 import { jsonResponse, handleCors } from "@/app/lib/cors";
+import { requireAdmin } from "@/app/lib/auth";
 
 export async function OPTIONS(req) {
   return handleCors(req);
 }
 
 export async function DELETE(req, { params }) {
+  const denied = requireAdmin(req, jsonResponse);
+  if (denied) return denied;
   try {
     const { id } = await params;
     const db = await getDb();

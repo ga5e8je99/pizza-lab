@@ -29,7 +29,15 @@ import {
   FiVolumeX,
 } from "react-icons/fi";
 
-const DEFAULT_PIN = "pizza2026";
+// The PIN is checked by the server (ADMIN_PIN env var on the customer site).
+// It is kept in sessionStorage only for the current browser session.
+const getPin = () =>
+  (typeof window !== "undefined" && sessionStorage.getItem("pizza_dash_pin")) || "";
+const adminFetch = (url, options = {}) =>
+  fetch(url, {
+    ...options,
+    headers: { ...(options.headers || {}), "x-admin-pin": getPin() },
+  });
 const DEFAULT_API_URL = "http://localhost:3000";
 
 export default function PizzaDashboard() {
@@ -37,7 +45,6 @@ export default function PizzaDashboard() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
-  const [savedPin, setSavedPin] = useState(DEFAULT_PIN);
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
 
   // App navigation
@@ -136,10 +143,8 @@ export default function PizzaDashboard() {
 
   // Init auth and settings
   useEffect(() => {
-    const authStored = localStorage.getItem("pizza_dash_auth") === "true";
-    const localPin = localStorage.getItem("pizza_dash_pin") || DEFAULT_PIN;
+    const authStored = sessionStorage.getItem("pizza_dash_auth") === "true" && !!getPin();
     const localUrl = localStorage.getItem("pizza_api_url") || DEFAULT_API_URL;
-    setSavedPin(localPin);
     setApiUrl(localUrl);
     if (authStored) {
       setIsAuthenticated(true);
@@ -152,11 +157,11 @@ export default function PizzaDashboard() {
     if (!silent) setIsRefreshing(true);
     try {
       const [resOrders, resMenu, resStats, resOffers, resSettings] = await Promise.all([
-        fetch(`${apiUrl}/api/orders`).then((r) => r.json()),
-        fetch(`${apiUrl}/api/menu`).then((r) => r.json()),
-        fetch(`${apiUrl}/api/stats`).then((r) => r.json()),
-        fetch(`${apiUrl}/api/offers`).then((r) => r.json()),
-        fetch(`${apiUrl}/api/settings`).then((r) => r.json()),
+        adminFetch(`${apiUrl}/api/orders`).then((r) => r.json()),
+        adminFetch(`${apiUrl}/api/menu`).then((r) => r.json()),
+        adminFetch(`${apiUrl}/api/stats`).then((r) => r.json()),
+        adminFetch(`${apiUrl}/api/offers`).then((r) => r.json()),
+        adminFetch(`${apiUrl}/api/settings`).then((r) => r.json()),
       ]);
 
       if (resOrders.success) {
@@ -211,27 +216,38 @@ export default function PizzaDashboard() {
   }, [isAuthenticated, apiUrl]);
 
   // Auth Handlers
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    if (pinInput === savedPin) {
-      setIsAuthenticated(true);
-      localStorage.setItem("pizza_dash_auth", "true");
-      setPinError("");
-      setPinInput("");
-    } else {
-      setPinError("رمز المرور غير صحيح. الرمز الافتراضي: pizza2026");
+    try {
+      const res = await fetch(`${apiUrl}/api/stats`, {
+        headers: { "x-admin-pin": pinInput },
+      });
+      if (res.ok) {
+        sessionStorage.setItem("pizza_dash_pin", pinInput);
+        sessionStorage.setItem("pizza_dash_auth", "true");
+        setIsAuthenticated(true);
+        setPinError("");
+        setPinInput("");
+      } else if (res.status === 503) {
+        setPinError("ADMIN_PIN غير مضبوط على السيرفر.");
+      } else {
+        setPinError("رمز المرور غير صحيح.");
+      }
+    } catch {
+      setPinError("تعذر الاتصال بالسيرفر.");
     }
   };
 
   const handleLogout = () => {
     setIsAuthenticated(false);
-    localStorage.removeItem("pizza_dash_auth");
+    sessionStorage.removeItem("pizza_dash_auth");
+    sessionStorage.removeItem("pizza_dash_pin");
   };
 
   // Order Handlers
   const updateOrderStatus = async (orderId, newStatus) => {
     try {
-      const res = await fetch(`${apiUrl}/api/orders/${orderId}`, {
+      const res = await adminFetch(`${apiUrl}/api/orders/${orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: newStatus }),
@@ -256,7 +272,7 @@ export default function PizzaDashboard() {
   const deleteOrder = async (orderId) => {
     if (!confirm("هل أنت متأكد من حذف هذا الأوردر نهائياً؟")) return;
     try {
-      const res = await fetch(`${apiUrl}/api/orders/${orderId}`, {
+      const res = await adminFetch(`${apiUrl}/api/orders/${orderId}`, {
         method: "DELETE",
       });
       const data = await res.json();
@@ -361,13 +377,13 @@ export default function PizzaDashboard() {
     try {
       let res;
       if (editingItem) {
-        res = await fetch(`${apiUrl}/api/menu/${editingItem.id}`, {
+        res = await adminFetch(`${apiUrl}/api/menu/${editingItem.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
       } else {
-        res = await fetch(`${apiUrl}/api/menu`, {
+        res = await adminFetch(`${apiUrl}/api/menu`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -389,7 +405,7 @@ export default function PizzaDashboard() {
   const toggleItemAvailability = async (item) => {
     const newStatus = item.isAvailable === false ? true : false;
     try {
-      const res = await fetch(`${apiUrl}/api/menu/${item.id}`, {
+      const res = await adminFetch(`${apiUrl}/api/menu/${item.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isAvailable: newStatus }),
@@ -408,7 +424,7 @@ export default function PizzaDashboard() {
   const deleteItem = async (itemId) => {
     if (!confirm("هل أنت متأكد من حذف هذا الصنف من المنيو؟")) return;
     try {
-      const res = await fetch(`${apiUrl}/api/menu/${itemId}`, {
+      const res = await adminFetch(`${apiUrl}/api/menu/${itemId}`, {
         method: "DELETE",
       });
       const data = await res.json();
@@ -426,7 +442,7 @@ export default function PizzaDashboard() {
     e.preventDefault();
     if (!newCatName.trim()) return;
     try {
-      const res = await fetch(`${apiUrl}/api/categories`, {
+      const res = await adminFetch(`${apiUrl}/api/categories`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: newCatName.trim(), nameAr: newCatNameAr.trim() || newCatName.trim() }),
@@ -448,7 +464,7 @@ export default function PizzaDashboard() {
     e.preventDefault();
     if (!promoForm.code.trim()) return;
     try {
-      const res = await fetch(`${apiUrl}/api/offers`, {
+      const res = await adminFetch(`${apiUrl}/api/offers`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -474,7 +490,7 @@ export default function PizzaDashboard() {
   const deletePromo = async (code) => {
     if (!confirm(`هل أنت متأكد من حذف كود الخصم ${code}؟`)) return;
     try {
-      await fetch(`${apiUrl}/api/offers/${code}`, { method: "DELETE" });
+      await adminFetch(`${apiUrl}/api/offers/${code}`, { method: "DELETE" });
       setPromoCodes((prev) => prev.filter((p) => p.code !== code));
     } catch (err) {
       alert("خطأ في حذف الكود");
@@ -485,7 +501,7 @@ export default function PizzaDashboard() {
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch(`${apiUrl}/api/settings`, {
+      const res = await adminFetch(`${apiUrl}/api/settings`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
@@ -1432,21 +1448,8 @@ export default function PizzaDashboard() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-stone-300 mb-1">تغيير رمز المرور (PIN)</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="أدخل PIN جديد..."
-                        onBlur={(e) => {
-                          if (e.target.value.trim().length >= 4) {
-                            setSavedPin(e.target.value.trim());
-                            localStorage.setItem("pizza_dash_pin", e.target.value.trim());
-                            alert("تم تحديث رمز الـ PIN بنجاح!");
-                          }
-                        }}
-                        className="w-full px-4 py-2.5 rounded-xl bg-stone-950 border border-stone-800 text-white text-sm font-mono focus:border-amber-500 focus:outline-none"
-                      />
-                    </div>
+                    <label className="block text-xs font-bold text-stone-300 mb-1">رمز المرور (PIN)</label>
+                    <p className="text-xs text-stone-400">يتم تغييره من متغير البيئة ADMIN_PIN على السيرفر.</p>
                   </div>
                 </div>
 

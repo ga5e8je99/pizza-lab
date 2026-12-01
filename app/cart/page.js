@@ -227,6 +227,7 @@ function CartPageContent() {
         tax,
         total: calculateTotal(),
         discount: appliedPromo ? currentDiscount : null,
+        promoCode: appliedPromo ? inputField.trim().toUpperCase() : undefined,
         paymentMethod: paymentForm.cardNumber ? "card" : "cash",
         customer: {
           name: addressData.fullName || addressData.name || "Customer",
